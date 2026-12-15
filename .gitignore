@@ -1,0 +1,7 @@
+# original uploads and working files stay off the site
+*.zip
+photos/
+walkthrough video/
+guest-guide.html
+.claude/
+.DS_Store

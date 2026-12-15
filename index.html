@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<style>:root{color-scheme:light;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Hill House Guest Map</title>
+<meta name="claude:search" content="An interactive 3D guest map of a holiday rental house. Guests turn and zoom a cutaway model, tap rooms to see what is in each one and photos taken there, and use shortcuts to find things like the main door, drinking water or the fridge. A wayfinding guide, floor plan or house manual for visitors.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one-screen app. A 3D cutaway of the house is the main surface; a guide panel sits beside it (below it on phones). */
+:root {
+  --bg: #edf1f0;          /* valley mist */
+  --surface: #ffffff;
+  --surface-2: #f4f7f6;
+  --ink: #1b2830;         /* wet slate */
+  --muted: #5a6a72;
+  --line: #d3dbdb;
+  --accent: #1f4f96;      /* indigo block print from the bed runners */
+  --accent-soft: #e3ebf7;
+  --accent-ink: #ffffff;
+  --leaf: #2c7a4b;        /* tea green, used for done states */
+  --leaf-soft: #e2f1e7;
+  --wood: #9c5f2c;        /* teak ceiling */
+  --sky-top: #c9dbe5;
+  --sky-bot: #eef3f1;
+  --fog: #dde8ea;
+  --scene-dark: 0;
+  --shadow: 0 6px 24px rgba(27, 40, 48, .12);
+  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --body: "Figtree", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10181e; --surface: #18232b; --surface-2: #1f2c35; --ink: #e7eef0; --muted: #9bb0b9;
+    --line: #2b3a44; --accent: #86aef0; --accent-soft: #1d3050; --accent-ink: #0c1a2e;
+    --leaf: #6fc792; --leaf-soft: #17352a; --wood: #d39a5e;
+    --sky-top: #152838; --sky-bot: #0f181e; --fog: #14212b; --scene-dark: 1;
+    --shadow: 0 6px 24px rgba(0, 0, 0, .45);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10181e; --surface: #18232b; --surface-2: #1f2c35; --ink: #e7eef0; --muted: #9bb0b9;
+  --line: #2b3a44; --accent: #86aef0; --accent-soft: #1d3050; --accent-ink: #0c1a2e;
+  --leaf: #6fc792; --leaf-soft: #17352a; --wood: #d39a5e;
+  --sky-top: #152838; --sky-bot: #0f181e; --fog: #14212b; --scene-dark: 1;
+  --shadow: 0 6px 24px rgba(0, 0, 0, .45);
+  color-scheme: dark;
+}
+
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.45; overflow: hidden; }
+* { box-sizing: border-box; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.app { height: 100%; display: flex; flex-direction: column; }
+
+/* top bar */
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  background: var(--surface); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.brand b { font-family: var(--display); font-weight: 700; font-size: 20px; letter-spacing: -.01em; }
+.brand span { color: var(--muted); font-size: 13px; }
+
+/* stage */
+.stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.map { position: relative; flex: 0 0 46%; min-height: 240px; overflow: hidden;
+  background: linear-gradient(var(--sky-top), var(--sky-bot)); touch-action: none; }
+.map canvas { display: block; width: 100%; height: 100%; outline-offset: -3px; }
+.panel { flex: 1; min-height: 0; overflow-y: auto; background: var(--surface); border-top: 1px solid var(--line);
+  padding-block: 18px 28px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+@media (min-width: 900px) {
+  .stage { flex-direction: row-reverse; }
+  .map { flex: 1; min-width: 0; }
+  .panel { flex: 0 0 400px; border-top: 0; border-right: 1px solid var(--line); padding-block: 24px 40px; padding-left: 24px; padding-right: 24px; }
+}
+
+/* overlays on the map */
+.labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.lab { position: absolute; left: 0; top: 0; pointer-events: auto; white-space: nowrap; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); font-size: 12px; font-weight: 600; line-height: 1; padding: 6px 9px; border-radius: 999px;
+  box-shadow: var(--shadow); will-change: transform; }
+.lab.minor { padding: 0; width: 12px; height: 12px; font-size: 0; }
+.labels.near .lab.minor, .lab.minor.on { padding: 6px 9px; width: auto; height: auto; font-size: 12px; }
+.lab.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.pin { position: absolute; left: 0; top: 0; pointer-events: auto; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--surface);
+  background: var(--wood); color: #fff; display: grid; place-items: center; padding: 0; box-shadow: var(--shadow); will-change: transform; }
+.pin svg { width: 15px; height: 15px; }
+.ping { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
+.ping i { position: absolute; left: -16px; top: -16px; width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--accent); box-shadow: 0 0 0 2px var(--surface); background: color-mix(in srgb, var(--accent) 22%, transparent); animation: ping 1.4s ease-out infinite; }
+.ping span { position: absolute; left: 22px; top: -13px; white-space: nowrap; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; padding: 5px 9px; border-radius: 6px; }
+@keyframes ping { 0% { transform: scale(.55); opacity: 1; } 100% { transform: scale(1.5); opacity: .15; } }
+.map-tools { position: absolute; top: 10px; right: max(10px, env(safe-area-inset-right, 0px)); display: flex; gap: 6px; }
+.map-tools button { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600; box-shadow: var(--shadow); }
+.hint { position: absolute; left: max(10px, env(safe-area-inset-left, 0px)); bottom: 10px; font-size: 12px; color: var(--ink); background: color-mix(in srgb, var(--surface) 82%, transparent);
+  padding: 5px 10px; border-radius: 8px; pointer-events: none; transition: opacity .4s; }
+.hint.gone { opacity: 0; }
+.nogl { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--muted); }
+
+/* panel content */
+.panel > * { max-width: 560px; }
+.eyebrow { margin: 0 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--wood); }
+h1, h2, h3 { font-family: var(--display); letter-spacing: -.015em; margin: 0; text-wrap: balance; }
+h1 { font-size: 28px; line-height: 1.1; }
+h2 { font-size: 24px; line-height: 1.15; }
+h3 { font-size: 13px; font-family: var(--body); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin: 22px 0 8px; }
+p { margin: 8px 0 0; }
+.lede { color: var(--muted); }
+.back { border: 0; background: none; padding: 0; margin-bottom: 10px; color: var(--accent); font-weight: 600; font-size: 14px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--line); background: var(--surface-2); border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600; }
+.chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.found { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); font-size: 14px; }
+.found b { color: var(--accent); }
+
+.rooms { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.room-row { width: 100%; display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: center; text-align: left; border: 0; background: none; padding: 8px 6px; border-radius: 10px; }
+.room-row:hover { background: var(--surface-2); }
+.room-row img, .room-row .ph { width: 64px; height: 48px; border-radius: 6px; object-fit: cover; background: var(--surface-2); }
+.room-row b { display: block; font-weight: 700; }
+.room-row span { display: block; color: var(--muted); font-size: 13px; min-width: 0; }
+
+.shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.shot { border: 0; padding: 0; background: none; text-align: left; min-width: 0; }
+.shot img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; display: block; background: var(--surface-2); }
+.shot span { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.here { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.leads { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* lightbox */
+.lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(8, 13, 17, .93); color: #f1f5f6; display: grid; grid-template-rows: auto 1fr auto;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) max(12px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 14px) max(12px, env(safe-area-inset-left, 0px)); }
+.lb-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; }
+.lb-top button, .lb-nav button { border: 1px solid rgba(255,255,255,.3); background: rgba(255,255,255,.08); color: #f1f5f6; border-radius: 8px; padding: 8px 14px; font-weight: 600; }
+.lb-img { min-height: 0; display: grid; place-items: center; padding: 10px 0; }
+.lb-img img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+.lb-bot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lb-bot p { margin: 0; font-size: 15px; min-width: 0; }
+.lb-nav { display: flex; gap: 6px; flex: none; }
+
+@media (prefers-reduced-motion: reduce) { .ping i { animation: none; } .hint { transition: none; } }
+</style>
+
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <div class="brand"><b id="house-name">Hill House</b><span>Guest map</span></div>
+  </header>
+  <div class="stage">
+    <section class="map" id="map" aria-label="3D map of the house">
+      <canvas id="scene" tabindex="0" aria-label="3D model of the house. Drag to turn it, pinch or scroll to zoom. The room list in the guide has the same information."></canvas>
+      <div class="labels" id="labels"></div>
+      <div class="map-tools">
+        <button id="btn-home" type="button">Whole house</button>
+        <button id="btn-top" type="button">From above</button>
+      </div>
+      <div class="hint" id="hint">Drag to turn · pinch or scroll to zoom · tap a room</div>
+      <div class="nogl" id="nogl" hidden>The 3D map could not start on this device. Everything is still listed in the guide.</div>
+    </section>
+    <aside class="panel" id="panel" aria-live="polite"></aside>
+  </div>
+</div>
+
+<div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Photo">
+  <div class="lb-top"><span id="lb-count"></span><button id="lb-close" type="button">Close</button></div>
+  <div class="lb-img"><img id="lb-img" alt=""></div>
+  <div class="lb-bot"><p id="lb-cap"></p><div class="lb-nav"><button id="lb-prev" type="button" aria-label="Previous photo">Prev</button><button id="lb-next" type="button" aria-label="Next photo">Next</button></div></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(function () {
+'use strict';
+
+/* ------------------------------------------------------------------ */
+/* HOST SETTINGS — edit these lines to match your listing              */
+/* ------------------------------------------------------------------ */
+var HOST = {
+  name: 'Hill House'
+};
+
+/* ------------------------------------------------------------------ */
+/* THE HOUSE — rooms, photos, what is where                            */
+/* rect = [x1, z1, x2, z2] in metres on the floor plan                 */
+/* ------------------------------------------------------------------ */
+var ROOMS = {
+  lobby: { name: 'Entrance', rect: [0, 6.4, 3.4, 8.0], label: [1.7, 7.25], minor: true, outdoor: true,
+    blurb: 'The granite porch where the veranda begins. The main door faces you as you walk up; the curtained glass on your left is Bedroom 1.',
+    here: ['Main door, with a digital lock', 'Counter and glass-front cabinets at the far end of the porch', 'Bedroom 1 is the door immediately on your left once you step inside'],
+    photos: ['veranda-1'], leads: ['hall', 'veranda', 'yard'] },
+  hall: { name: 'Living & dining', rect: [3.4, 4.0, 11.4, 8.0], label: [8.2, 6.5],
+    poly: [[4.7, 4.0], [11.4, 4.0], [11.4, 8.0], [3.4, 8.0], [3.4, 6.4], [4.7, 6.4]],
+    blurb: 'The long main room, with a wall of sliding glass that opens onto the veranda. The main door opens into a short entry at the veranda corner of the room: Bedroom 1 is the door immediately on your left there, the sofa is just past it against the marble wall, and the dining table and TV are at the far end.',
+    here: ['L-shaped sofa and coffee table', 'Dining table', 'Wall-mounted TV', 'Ceiling fan', 'Sliding glass along the whole veranda side: slide a panel to step out', 'Wash basin, kitchen and Bedroom 2 at the far end, past the TV'],
+    photos: ['hall-1', 'hall-2', 'hall-3'], leads: ['lobby', 'bed1', 'alcove', 'veranda'] },
+  alcove: { name: 'Wash basin', rect: [11.4, 4.0, 13.0, 5.2], label: [12.2, 4.6], minor: true,
+    blurb: 'The corner past the TV wall, with the blue pebble wallpaper. The glass-paned door on the left leads to the kitchen; the door on the right is Bedroom 2.',
+    here: ['Wash basin with mirror and hand wash', 'Glass-paned door to the kitchen, on the left', 'Door to Bedroom 2, on the right'],
+    photos: ['hall-2', 'hall-3'], leads: ['hall', 'kitchen', 'bed2'] },
+  kitchen: { name: 'Kitchen', rect: [10.6, -0.2, 13.0, 4.0], label: [11.8, 1.7],
+    blurb: 'Through the glass-paned door beside the wash basin. The counter and gas hob run along the window side on your right, the fridge is on your left, and the sink is at the far end.',
+    here: ['Three-burner gas hob', 'Microwave', 'Double-door fridge', 'Water purifier on the wall, on your right just inside the door', 'Sink at the far end', 'Plates and glasses in the cabinet above the sink', 'Knife block on the counter', 'Bin by the door'],
+    photos: ['kitchen-1', 'kitchen-2', 'kitchen-3'], leads: ['alcove'] },
+  bed1: { name: 'Bedroom 1', rect: [0, 1.7, 4.7, 6.4], label: [2.2, 4.0],
+    blurb: 'Immediately on your left as you step in through the main door, before you reach the sofa. Its door and its curtained glass share the wall that faces the entrance porch and the valley.',
+    here: ['Double bed with bedside tables', 'Wardrobe', 'Writing desk, chair and bookshelf', 'Dresser with mirror', 'Luggage bench', 'Ceiling fan', 'Curtained glass facing the valley', 'Attached bathroom'],
+    photos: ['bed1-1', 'bed1-2', 'bed1-3', 'bed1-4', 'bed1-5'], leads: ['bath1', 'hall'] },
+  bath1: { name: 'Bathroom 1', rect: [4.7, 1.7, 7.4, 4.0], label: [6.05, 2.9], minor: true,
+    blurb: 'Attached to Bedroom 1. Its door is on your right at the far end of the room, beside the dresser.',
+    here: ['Rain shower and hand shower behind a sliding glass door', 'Wall-hung toilet with health faucet', 'Basin with vanity and mirror', 'Towel rack', 'Exhaust fan'],
+    photos: ['bath1-1', 'bath1-2'], leads: ['bed1'] },
+  bed2: { name: 'Bedroom 2', rect: [11.4, 5.2, 15.8, 9.2], label: [13.6, 7.4],
+    blurb: 'At the far end of the living room. Walk past the TV to the wash basin and take the door on the right. Its sliding door opens onto the veranda.',
+    here: ['Double bed with bedside tables', 'Wardrobe', 'Dresser with mirror and chair', 'Ceiling fan', 'Sliding glass door to the veranda', 'Attached bathroom'],
+    photos: ['bed2-1', 'bed2-2', 'bed2-3', 'bed2-4'], leads: ['bath2', 'alcove', 'veranda'] },
+  bath2: { name: 'Bathroom 2', rect: [13.0, 2.8, 15.8, 5.2], label: [14.4, 4.0], minor: true,
+    blurb: 'Attached to Bedroom 2. The door is beside the dresser, on the same wall as the room door.',
+    here: ['Rain shower and hand shower behind a sliding glass door', 'Wall-hung toilet with health faucet', 'Basin with vanity and mirror', 'Towel rack with fresh towels', 'Exhaust fan'],
+    photos: ['bath2-1', 'bath2-2'], leads: ['bed2'] },
+  veranda: { name: 'Veranda', rect: [-0.4, 8.0, 15.8, 10.6], label: [8.4, 9.6], outdoor: true,
+    poly: [[-0.4, 8.0], [11.4, 8.0], [11.4, 9.2], [15.8, 9.2], [15.8, 10.6], [-0.4, 10.6]],
+    blurb: 'Runs along the valley side of the house, from the entrance porch to the gate past Bedroom 2.',
+    here: ['Outdoor dining table and chairs', 'Potted plants along the railing', 'The living room and Bedroom 2 both open onto it', 'Gate at the far end, past Bedroom 2'],
+    photos: ['veranda-1', 'veranda-2', 'veranda-3', 'veranda-4', 'veranda-5', 'veranda-6'], leads: ['lobby', 'hall', 'bed2', 'yard'] },
+  yard: { name: 'Yard', rect: [-4.2, 5.0, -0.4, 10.6], label: [-2.3, 7.8], minor: true, outdoor: true,
+    blurb: 'The concrete yard at the entrance end of the veranda. One step up puts you on the veranda, with the main door just ahead on the left.',
+    here: ['Step up onto the veranda', 'Steps down the slope, with a railing', 'Steps up the slope behind the house'],
+    photos: ['veranda-2'], leads: ['veranda', 'lobby'] },
+  view: { name: 'The view', rect: [1, 13, 14, 17], label: [7.5, 18], outdoor: true, noOutline: true,
+    cam: { pos: [7.5, 14, -17], target: [7.5, -8, 36] },
+    blurb: 'Tea estates and layered hills, straight out from the veranda. Mornings often start above the clouds.',
+    here: ['Best seen from the veranda dining table', 'Early mornings for mist in the valley', 'Evenings for colour in the sky'],
+    photos: ['view-1', 'view-2', 'view-3'], leads: ['veranda'] }
+};
+var ROOM_LIST = ['lobby', 'hall', 'bed1', 'bath1', 'alcove', 'kitchen', 'bed2', 'bath2', 'veranda', 'yard', 'view'];
+
+/* photo id -> caption + where the camera stood on the plan [x, z] */
+var PHOTOS = {
+  'bed1-1': ['The bed, with the curtained glass facing the valley', [2.7, 2.6]],
+  'bed1-2': ['Room door on the left, valley straight ahead', [2.6, 2.7]],
+  'bed1-3': ['Bed, wardrobe and writing desk', [3.0, 4.7]],
+  'bed1-4': ['Wardrobe, desk, luggage bench and dresser', [2.3, 5.4]],
+  'bed1-5': ['Bathroom door on the left, room door on the right', [1.5, 3.2]],
+  'bath1-1': ['Shower behind the sliding glass door', [5.1, 3.1]],
+  'bath1-2': ['Basin and vanity by the door', [6.4, 3.3]],
+  'bed2-1': ['Bed, wardrobe and dresser', [12.2, 7.7]],
+  'bed2-2': ['Room door, bathroom door and dresser', [12.7, 8.5]],
+  'bed2-3': ['The bed, facing the valley', [12.1, 5.9]],
+  'bed2-4': ['Sliding door to the veranda', [13.7, 5.9]],
+  'bath2-1': ['Shower, with fresh towels on the rack', [13.7, 4.8]],
+  'bath2-2': ['Basin and vanity', [15.2, 4.7]],
+  'hall-1': ['Sofa corner, looking back toward the main door', [9.4, 5.2]],
+  'hall-2': ['Dining table and TV, with the wash basin beyond', [6.4, 7.0]],
+  'hall-3': ['Stone wall, dining table and the veranda door', [7.6, 6.3]],
+  'kitchen-1': ['Fridge, sink and gas hob', [11.8, 3.5]],
+  'kitchen-2': ['Microwave, hob and water purifier', [11.5, 1.2]],
+  'kitchen-3': ['Water purifier beside the kitchen door', [11.9, 0.7]],
+  'veranda-1': ['The entrance on the left, veranda running to the far gate', [0.6, 9.4]],
+  'veranda-2': ['Outdoor dining table, looking back toward the yard', [10.6, 9.6]],
+  'veranda-3': ['The veranda and the valley', [3.0, 9.3]],
+  'veranda-4': ['Looking out from the dining table', [6.2, 8.6]],
+  'veranda-5': ['The hills from the veranda', [2.2, 8.7]],
+  'veranda-6': ['Evening on the veranda', [8.8, 8.8]],
+  'view-1': ['The valley and tea estates', [3, 20]],
+  'view-2': ['Sunrise above the clouds', [7.5, 23]],
+  'view-3': ['Tea gardens on a misty afternoon', [12, 20]]
+};
+
+/* quick finder: label, room, 3D point [x, y, z], where-it-is sentence */
+var FIND = [
+  ['Main door', 'lobby', [3.4, 1.3, 7.35], 'On the entrance porch, facing you as you step onto the veranda from the yard.'],
+  ['Bedroom 1', 'bed1', [4.15, 1.3, 6.4], 'Step in through the main door and it is the door immediately on your left, before the sofa.'],
+  ['Bedroom 2', 'bed2', [12.35, 1.3, 5.2], 'At the far end of the living room: past the TV, the door on the right by the wash basin.'],
+  ['Drinking water', 'kitchen', [12.85, 1.3, 3.5], 'The water purifier is on the kitchen wall, on your right just inside the door.'],
+  ['Wash basin', 'alcove', [12.7, 1.0, 4.6], 'In the corner past the TV wall, on the blue pebble wallpaper.'],
+  ['Fridge', 'kitchen', [11.0, 1.8, 1.65], 'On the left as you walk into the kitchen.'],
+  ['Gas hob', 'kitchen', [12.65, 1.0, 1.65], 'On the kitchen counter under the windows.'],
+  ['Plates & glasses', 'kitchen', [11.8, 1.6, 0.05], 'In the cabinet above the sink, at the far end of the kitchen.'],
+  ['TV', 'hall', [11.3, 1.2, 6.7], 'On the end wall of the living room, facing the dining table.'],
+  ['Outdoor dining', 'veranda', [5.7, 0.9, 9.45], 'On the veranda, a few steps past the main door.']
+];
+
+/* ------------------------------------------------------------------ */
+/* small helpers                                                       */
+/* ------------------------------------------------------------------ */
+function $(s) { return document.querySelector(s); }
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+var state = { room: null, find: null };
+var world = null;   // 3D api, set once the scene is built
+
+/* ------------------------------------------------------------------ */
+/* panel                                                               */
+/* ------------------------------------------------------------------ */
+var panel = $('#panel');
+$('#house-name').textContent = HOST.name;
+
+function thumb(id) { return 'img/t/' + id + '.jpg'; }
+function shotsHTML(ids) {
+  return '<div class="shots">' + ids.map(function (id, i) {
+    return '<button class="shot" type="button" data-shot="' + i + '"><img loading="lazy" src="' + thumb(id) + '" alt="' + esc(PHOTOS[id][0]) + '"><span>' + esc(PHOTOS[id][0]) + '</span></button>';
+  }).join('') + '</div>';
+}
+
+function homeHTML() {
+  var h = '<p class="eyebrow">Welcome</p><h1>Find your way around ' + esc(HOST.name) + '</h1>' +
+    '<p class="lede">Tap any room on the 3D map, or pick one below. Camera pins on the map open photos taken from that spot.</p>' +
+    '<h3>Where is the…</h3><div class="chips">' + FIND.map(function (f, i) { return '<button class="chip" type="button" data-find="' + i + '">' + esc(f[0]) + '</button>'; }).join('') + '</div>' +
+    '<h3>Rooms</h3><ul class="rooms">' + ROOM_LIST.map(function (id) {
+      var r = ROOMS[id];
+      return '<li><button class="room-row" type="button" data-room="' + id + '"><img loading="lazy" src="' + thumb(r.photos[0]) + '" alt=""><span><b>' + esc(r.name) + '</b><span>' + esc(r.blurb.split('. ')[0].replace(/\.$/, '')) + '</span></span></button></li>';
+    }).join('') + '</ul>';
+  return h;
+}
+
+function roomHTML(id) {
+  var r = ROOMS[id], f = state.find !== null ? FIND[state.find] : null;
+  var h = '<button class="back" type="button" data-room="">‹ All rooms</button><h2>' + esc(r.name) + '</h2><p class="lede">' + esc(r.blurb) + '</p>';
+  if (f && f[1] === id) h += '<p class="found"><b>' + esc(f[0]) + '.</b> ' + esc(f[3]) + '</p>';
+  h += shotsHTML(r.photos);
+  h += '<h3>What is here</h3><ul class="here">' + r.here.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+  h += '<h3>From here you can walk to</h3><div class="leads">' + r.leads.map(function (l) { return '<button class="chip" type="button" data-room="' + l + '">' + esc(ROOMS[l].name) + '</button>'; }).join('') + '</div>';
+  return h;
+}
+
+function render() {
+  panel.innerHTML = state.room ? roomHTML(state.room) : homeHTML();
+  panel.scrollTop = 0;
+  syncWorld();
+}
+
+function syncWorld() {
+  if (!world) return;
+  if (state.room) {
+    var f = state.find !== null ? FIND[state.find] : null;
+    world.show({ room: state.room, pins: ROOMS[state.room].photos, ping: f && f[1] === state.room ? f : null });
+  } else {
+    world.show({ room: null, pins: [], ping: null });
+  }
+}
+
+function setRoom(id, find) {
+  state.room = id || null; state.find = (find === undefined ? null : find);
+  render();
+}
+
+panel.addEventListener('click', function (e) {
+  var t = e.target.closest('[data-room],[data-find],[data-shot]');
+  if (!t) return;
+  if (t.dataset.find !== undefined) { var i = +t.dataset.find; return setRoom(FIND[i][1], i); }
+  if (t.dataset.shot !== undefined) return openLightbox(ROOMS[state.room].photos, +t.dataset.shot);
+  if (t.dataset.room !== undefined) return setRoom(t.dataset.room);
+});
+
+/* ------------------------------------------------------------------ */
+/* lightbox                                                            */
+/* ------------------------------------------------------------------ */
+var lb = { el: $('#lightbox'), list: [], i: 0, opener: null };
+function showShot() {
+  var id = lb.list[lb.i];
+  $('#lb-img').src = 'img/' + id + '.jpg'; $('#lb-img').alt = PHOTOS[id][0];
+  $('#lb-cap').textContent = PHOTOS[id][0];
+  $('#lb-count').textContent = (lb.i + 1) + ' of ' + lb.list.length;
+  $('#lb-prev').disabled = $('#lb-next').disabled = lb.list.length < 2;
+}
+function openLightbox(list, i) { lb.list = list; lb.i = i; lb.opener = document.activeElement; lb.el.hidden = false; showShot(); $('#lb-close').focus(); }
+function closeLightbox() { lb.el.hidden = true; if (lb.opener && lb.opener.focus) lb.opener.focus(); }
+function stepShot(d) { lb.i = (lb.i + d + lb.list.length) % lb.list.length; showShot(); }
+$('#lb-close').addEventListener('click', closeLightbox);
+$('#lb-prev').addEventListener('click', function () { stepShot(-1); });
+$('#lb-next').addEventListener('click', function () { stepShot(1); });
+lb.el.addEventListener('click', function (e) { if (e.target === lb.el || e.target.classList.contains('lb-img')) closeLightbox(); });
+document.addEventListener('keydown', function (e) {
+  if (lb.el.hidden) return;
+  if (e.key === 'Escape') closeLightbox(); else if (e.key === 'ArrowLeft') stepShot(-1); else if (e.key === 'ArrowRight') stepShot(1);
+});
+
+/* ------------------------------------------------------------------ */
+/* 3D house                                                            */
+/* ------------------------------------------------------------------ */
+function build3D() {
+  var T = window.THREE;
+  if (!T || !T.OrbitControls) return null;
+  var mapEl = $('#map'), canvas = $('#scene'), labelsEl = $('#labels');
+  var renderer;
+  try { renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true }); } catch (e) { return null; }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputEncoding = T.sRGBEncoding;
+  renderer.setClearColor(0x000000, 0);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+
+  var scene = new T.Scene();
+  scene.fog = new T.Fog(0xdde8ea, 60, 190);
+  var camera = new T.PerspectiveCamera(35, 1, 0.5, 500);
+  var controls = new T.OrbitControls(camera, canvas);
+  controls.enableDamping = true; controls.dampingFactor = 0.09;
+  controls.maxPolarAngle = 1.46; controls.minDistance = 5; controls.maxDistance = 90;
+  controls.screenSpacePanning = false; controls.zoomSpeed = 0.9;
+
+  var hemi = new T.HemisphereLight(0xf4f8ff, 0x6f7f63, 0.62); scene.add(hemi);
+  var sun = new T.DirectionalLight(0xfff0d8, 0.62);
+  sun.position.set(-4, 26, 20); sun.target.position.set(6.5, 0, 5);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  var sc = sun.shadow.camera; sc.left = -17; sc.right = 17; sc.top = 15; sc.bottom = -15; sc.near = 1; sc.far = 70;
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+  scene.add(sun); scene.add(sun.target);
+
+  /* seeded random so the house looks the same on every visit */
+  var seed = 20261;
+  function rnd() { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+
+  /* --- painted textures --- */
+  function canvasTex(w, h, draw) {
+    var c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+    var t = new T.CanvasTexture(c); t.encoding = T.sRGBEncoding; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; return t;
+  }
+  function planks(tones, seam) {
+    return canvasTex(256, 256, function (g, w, h) {
+      var rows = 8, rh = h / rows;
+      for (var r = 0; r < rows; r++) {
+        var x = -rnd() * 120;
+        while (x < w) { var len = 90 + rnd() * 110; g.fillStyle = tones[Math.floor(rnd() * tones.length)]; g.fillRect(x, r * rh, len, rh); g.fillStyle = seam; g.fillRect(x + len - 1, r * rh, 1.5, rh); x += len; }
+        g.fillStyle = seam; g.fillRect(0, r * rh, w, 1.5);
+      }
+    });
+  }
+  var texWood = planks(['#c08a55', '#b98250', '#c7915c', '#b57c4a'], '#8f5f38');
+  var texDeck = planks(['#c98f58', '#d09861', '#c2864f'], '#9a6537');
+  var texBath = planks(['#a8682f', '#9f6029', '#b17138', '#96592a'], '#7a4a22');
+  var texStone = canvasTex(512, 256, function (g, w, h) {
+    g.fillStyle = '#c3cacd'; g.fillRect(0, 0, w, h);
+    var cols = 11, rows = 6, cw = w / cols, ch = h / rows, tones = ['#4c5660', '#5a6570', '#66717b', '#525c66', '#707b84'];
+    for (var i = 0; i < cols; i++) for (var j = 0; j < rows; j++) {
+      var cx = (i + .5) * cw + (rnd() - .5) * cw * .3, cy = (j + .5) * ch + (rnd() - .5) * ch * .3, n = 5 + Math.floor(rnd() * 3);
+      g.beginPath();
+      for (var k = 0; k < n; k++) { var a = k / n * Math.PI * 2 + rnd() * .5, rr = (.42 + rnd() * .16); var px = cx + Math.cos(a) * cw * rr, py = cy + Math.sin(a) * ch * rr; if (k) g.lineTo(px, py); else g.moveTo(px, py); }
+      g.closePath(); g.fillStyle = tones[Math.floor(rnd() * tones.length)]; g.fill();
+    }
+  });
+  var texBlue = canvasTex(256, 256, function (g, w, h) {
+    g.fillStyle = '#2a63a3'; g.fillRect(0, 0, w, h);
+    for (var i = 0; i < 46; i++) { g.save(); g.translate(rnd() * w, rnd() * h); g.rotate(rnd() * 3.14); g.fillStyle = rnd() > .5 ? '#e8eef4' : '#9fc0e2'; g.beginPath(); g.ellipse(0, 0, 9 + rnd() * 11, 6 + rnd() * 6, 0, 0, 6.3); g.fill(); g.restore(); }
+  });
+  var texGranite = canvasTex(128, 128, function (g, w, h) {
+    g.fillStyle = '#3b4046'; g.fillRect(0, 0, w, h);
+    for (var i = 0; i < 700; i++) { g.fillStyle = rnd() > .5 ? '#555b62' : '#2c3035'; g.fillRect(rnd() * w, rnd() * h, 2, 2); }
+  });
+  var texMarble = canvasTex(256, 256, function (g, w, h) {
+    g.fillStyle = '#b4a892'; g.fillRect(0, 0, w, h);
+    [[[0, 0], [120, 0], [70, 60], [0, 90]], [[150, 0], [256, 0], [256, 70], [200, 110]], [[90, 128], [170, 128], [130, 256], [40, 256]], [[190, 150], [256, 128], [256, 256], [215, 256]], [[0, 150], [50, 128], [20, 220], [0, 230]]]
+      .forEach(function (q, i) { g.beginPath(); q.forEach(function (p, k) { if (k) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); }); g.closePath(); g.fillStyle = i % 2 ? '#6d7379' : '#7c8287'; g.fill(); });
+    g.strokeStyle = '#8f8571'; g.lineWidth = 1.5; g.strokeRect(0, 0, w / 2, h / 2); g.strokeRect(w / 2, 0, w / 2, h / 2); g.strokeRect(0, h / 2, w / 2, h / 2); g.strokeRect(w / 2, h / 2, w / 2, h / 2);
+  });
+  var texTile = canvasTex(128, 128, function (g, w, h) { g.fillStyle = '#c9cdd0'; g.fillRect(0, 0, w, h); g.strokeStyle = '#a7adb1'; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2); });
+
+  function mat(color, o) { var p = { color: color, roughness: 0.85, metalness: 0 }; if (o) for (var k in o) p[k] = o[k]; return new T.MeshStandardMaterial(p); }
+  function texMat(tex, rx, ry, o) { var t = tex.clone(); t.needsUpdate = true; t.repeat.set(rx, ry); var p = { map: t, roughness: 0.8 }; if (o) for (var k in o) p[k] = o[k]; return new T.MeshStandardMaterial(p); }
+  var M = {
+    wall: mat('#efe8da'), cap: mat('#6c7477'), paper: mat('#e2d2b2'), white: mat('#f4f2ec'), linen: mat('#fbfaf6'),
+    wood: mat('#8a5a33'), dark: mat('#3c2418'), cane: mat('#d8b98a'), indigo: mat('#27508f'), red: mat('#c8262c'),
+    black: mat('#17191c', { roughness: 0.5 }), fridge: mat('#1c58c4', { roughness: 0.35, metalness: 0.2 }), cab: mat('#dcd5c8'), counter: mat('#a9a7a0', { roughness: 0.5 }),
+    rug: mat('#6f7780'), gold: mat('#c9a04e', { roughness: 0.4, metalness: 0.5 }), mirror: mat('#cfdde2', { roughness: 0.15, metalness: 0.6 }),
+    glass: mat('#bfe0ea', { transparent: true, opacity: 0.28, roughness: 0.1, depthWrite: false }), sheer: mat('#ffffff', { transparent: true, opacity: 0.55, depthWrite: false }),
+    curtain: mat('#c9b596'), leaf: mat('#2f7a3c', { flatShading: true }), leaf2: mat('#4f9440', { flatShading: true }), pot: mat('#2b2d30'), potW: mat('#eeeae2'),
+    rail: mat('#22252a', { roughness: 0.6 }), chairG: mat('#c3d9a2'), marble: mat('#f1efe9', { roughness: 0.35 }), stoneBase: mat('#70777b'), slab: mat('#9a9d99'),
+    ground: mat('#6a8f52', { flatShading: true }), trunk: mat('#6b4a2e'), steel: mat('#c9ced1', { roughness: 0.3, metalness: 0.7 }), books: mat('#a8482f')
+  };
+
+  var house = new T.Group(); scene.add(house);
+  var pickables = [];
+  function blk(x1, x2, y1, y2, z1, z2, m, o) {
+    var w = Math.abs(x2 - x1), h = Math.abs(y2 - y1), d = Math.abs(z2 - z1);
+    var mesh = new T.Mesh(new T.BoxGeometry(w, h, d), m);
+    mesh.position.set((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2);
+    var s = !(o && o.noShadow); mesh.castShadow = s; mesh.receiveShadow = true;
+    house.add(mesh); return mesh;
+  }
+  function cyl(x, y1, y2, z, r, m, r2) {
+    var mesh = new T.Mesh(new T.CylinderGeometry(r2 === undefined ? r : r2, r, y2 - y1, 16), m);
+    mesh.position.set(x, (y1 + y2) / 2, z); mesh.castShadow = true; mesh.receiveShadow = true; house.add(mesh); return mesh;
+  }
+  function floor(id, x1, z1, x2, z2, tex, y) {
+    var m = tex.isTexture ? texMat(tex, (x2 - x1) / 2.4, (z2 - z1) / 2.4) : tex;
+    var f = blk(x1, x2, (y || 0) - 0.12, y || 0, z1, z2, m); f.castShadow = false; f.userData.room = id; pickables.push(f); return f;
+  }
+
+  /* --- walls (cut away at 1.6 m so you can see in) --- */
+  var WH = 1.6, WT = 0.14;
+  function wall(x1, z1, x2, z2, ops) {
+    var horiz = z1 === z2, len = horiz ? x2 - x1 : z2 - z1, cur = 0;
+    function seg(a, b, y1, y2, m, t, o) {
+      t = t || WT;
+      return horiz ? blk(x1 + a, x1 + b, y1, y2, z1 - t / 2, z1 + t / 2, m, o) : blk(x1 - t / 2, x1 + t / 2, y1, y2, z1 + a, z1 + b, m, o);
+    }
+    function solid(a, b) {
+      if (a === 0) a = -WT / 2; if (b === len) b = len + WT / 2;
+      seg(a, b, 0, WH, M.wall); seg(a, b, WH, WH + 0.025, M.cap, WT + 0.01, { noShadow: true });
+    }
+    (ops || []).sort(function (p, q) { return p.a - q.a; }).forEach(function (o) {
+      if (o.a > cur) solid(cur, o.a);
+      if (o.type === 'glass') {
+        seg(o.a, o.b, 0.05, WH, M.glass, 0.03, { noShadow: true }); seg(o.a, o.b, 0, 0.05, M.wood, 0.1);
+        seg(o.a, o.a + 0.07, 0, WH, M.wood, 0.1); seg(o.b - 0.07, o.b, 0, WH, M.wood, 0.1);
+      } else if (o.type === 'window') {
+        seg(o.a, o.b, 0, 0.95, M.wall); seg(o.a, o.b, 0.95, WH, M.glass, 0.04, { noShadow: true }); seg(o.a, o.b, 0.93, 0.97, M.white, WT + 0.04);
+      } else if (o.type === 'door') {
+        seg(o.a, o.b, 0, 0.02, M.wood, WT + 0.02, { noShadow: true });
+        var w = o.b - o.a, hingeAtB = o.hinge === 'b', side = o.side || 1, ang = (o.open === undefined ? 78 : o.open) * Math.PI / 180;
+        var pivot = new T.Group(), leaf;
+        if (horiz) {
+          pivot.position.set(x1 + (hingeAtB ? o.b : o.a), 0, z1);
+          leaf = new T.Mesh(new T.BoxGeometry(w, 1.5, 0.05), M.wood); leaf.position.set(hingeAtB ? -w / 2 : w / 2, 0.75, 0);
+          pivot.rotation.y = (hingeAtB ? 1 : -1) * side * ang;
+        } else {
+          pivot.position.set(x1, 0, z1 + (hingeAtB ? o.b : o.a));
+          leaf = new T.Mesh(new T.BoxGeometry(0.05, 1.5, w), M.wood); leaf.position.set(0, 0.75, hingeAtB ? -w / 2 : w / 2);
+          pivot.rotation.y = (hingeAtB ? -1 : 1) * side * ang;
+        }
+        leaf.castShadow = true; leaf.receiveShadow = true; pivot.add(leaf); house.add(pivot);
+      }
+      cur = o.b;
+    });
+    if (cur < len) solid(cur, len);
+  }
+  /* thin finish panel on one face of a wall: side = +1 / -1 along the wall's normal */
+  function liner(x1, z1, x2, z2, side, m, h) {
+    var off = side * (WT / 2 + 0.012), i = 0.07;
+    if (z1 === z2) blk(x1 + i, x2 - i, 0, h || WH, z1 + off - 0.01, z1 + off + 0.01, m, { noShadow: true });
+    else blk(x1 + off - 0.01, x1 + off + 0.01, 0, h || WH, z1 + i, z2 - i, m, { noShadow: true });
+  }
+
+  /* --- floors --- */
+  floor('bed1', 0, 1.7, 4.7, 6.4, texWood);
+  floor('bath1', 4.7, 1.7, 7.4, 4.0, texBath);
+  floor('lobby', 0, 6.4, 3.4, 8.0, texGranite);
+  floor('hall', 4.7, 4.0, 11.4, 8.0, texWood);
+  floor('hall', 3.4, 6.4, 4.7, 8.0, texWood);                                                    // entry recess inside the main door
+  floor('alcove', 11.4, 4.0, 13.0, 5.2, texWood);
+  floor('bed2', 11.4, 5.2, 15.8, 9.2, texWood);
+  floor('bath2', 13.0, 2.8, 15.8, 5.2, texBath);
+  floor('kitchen', 10.6, -0.2, 13.0, 4.0, texWood);
+  floor('veranda', -0.4, 8.0, 11.4, 10.6, texDeck, -0.05);
+  floor('veranda', 11.4, 9.2, 15.8, 10.6, texDeck, -0.05);
+  floor('yard', -4.2, 5.0, -0.4, 10.6, mat('#b5b3ac'), -0.1);
+  blk(-0.45, 15.9, -2.4, -0.17, 10.0, 10.7, M.stoneBase);
+
+  /* --- walls --- */
+  wall(0, 1.7, 7.4, 1.7, [{ a: 2.6, b: 3.5, type: 'window' }]);                                  // back of Bedroom 1 and its bathroom
+  wall(0, 1.7, 0, 8.0);                                                                          // Bedroom 1 headboard wall + porch end wall
+  wall(0, 6.4, 4.7, 6.4, [{ a: 0.6, b: 3.3, type: 'glass' },                                     // Bedroom 1 glass onto the porch
+                          { a: 3.72, b: 4.6, type: 'door', hinge: 'b', side: -1, open: 88 }]);   // Bedroom 1 door, in the side of the entry recess
+  wall(3.4, 6.4, 3.4, 8.0, [{ a: 0.5, b: 1.45, type: 'door', hinge: 'b', side: 1, open: 90 }]);  // main door, at the veranda corner
+  wall(4.7, 1.7, 4.7, 6.4, [{ a: 0.8, b: 1.6, type: 'door', hinge: 'a', side: 1 }]);             // Bedroom 1 side wall: bathroom door, then the marble wall behind the sofa
+  wall(4.7, 4.0, 13.0, 4.0, [{ a: 6.0, b: 6.9, type: 'door', hinge: 'a', side: -1 }]);           // stone wall; glass-paned door to the kitchen
+  wall(7.4, 1.7, 7.4, 4.0);
+  wall(3.4, 8.0, 11.4, 8.0, [{ a: 1.4, b: 3.025, type: 'glass' }, { a: 3.025, b: 4.65, type: 'glass' }, { a: 4.65, b: 6.275, type: 'glass' }, { a: 6.275, b: 7.9, type: 'glass' }]);   // living room: sliding glass, wall to wall
+  wall(11.4, 5.2, 11.4, 9.2);                                                                    // TV wall, running on as Bedroom 2's side wall
+  wall(11.4, 5.2, 15.8, 5.2, [{ a: 0.5, b: 1.4, type: 'door', hinge: 'a', side: 1 }, { a: 1.9, b: 2.7, type: 'door', hinge: 'b', side: -1 }]);
+  wall(13.0, -0.2, 13.0, 5.2, [{ a: 0.5, b: 1.4, type: 'window' }, { a: 1.8, b: 2.7, type: 'window' }]);
+  wall(15.8, 2.8, 15.8, 9.2, [{ a: 3.15, b: 3.6, type: 'window' }]);
+  wall(11.4, 9.2, 15.8, 9.2, [{ a: 0.6, b: 4.0, type: 'glass' }]);
+  wall(13.0, 2.8, 15.8, 2.8);
+  wall(10.6, -0.2, 10.6, 4.0);
+  wall(10.6, -0.2, 13.0, -0.2);
+  wall(15.8, 9.2, 15.8, 10.6, [{ a: 0.1, b: 1.3, type: 'open' }]);
+
+  /* --- wall finishes seen in the photos and video --- */
+  var stoneM = texMat(texStone, 2.0, 1), blueM = texMat(texBlue, 1.2, 1.4), bathM = texMat(texBath, 1, 1), tileM = texMat(texTile, 3, 2), marbleM = texMat(texMarble, 1.2, 1, { roughness: 0.5 });
+  liner(0, 1.7, 0, 6.4, 1, M.paper);
+  liner(4.7, 4.0, 10.6, 4.0, 1, stoneM);
+  liner(4.7, 4.0, 4.7, 6.4, 1, marbleM);
+  liner(13.0, 4.0, 13.0, 5.2, -1, blueM);
+  liner(15.8, 6.4, 15.8, 9.2, -1, M.paper);
+  liner(4.7, 1.7, 7.4, 1.7, 1, bathM); liner(4.7, 4.0, 7.4, 4.0, -1, bathM); liner(7.4, 1.7, 7.4, 4.0, -1, bathM); liner(4.7, 3.3, 4.7, 4.0, 1, bathM);
+  liner(13.0, 2.8, 15.8, 2.8, 1, bathM); liner(15.8, 2.8, 15.8, 5.2, -1, bathM); liner(13.0, 2.8, 13.0, 5.2, 1, bathM); liner(14.1, 5.2, 15.8, 5.2, -1, bathM);
+  liner(10.6, -0.2, 10.6, 4.0, 1, tileM); liner(10.6, -0.2, 13.0, -0.2, 1, tileM); liner(13.0, 2.6, 13.0, 4.0, -1, tileM);
+
+  /* --- furniture --- */
+  function bed(hx, z1, z2, dir) {           // hx = x of the headboard wall face, dir = +1 if the bed runs toward +x
+    function X(d) { return hx + dir * d; }
+    var mid = (z1 + z2) / 2;
+    blk(X(0), X(0.08), 0, 1.15, z1 - 0.1, z2 + 0.1, M.wood); blk(X(0.08), X(0.1), 0.45, 1.08, z1 - 0.03, z2 + 0.03, M.paper);
+    blk(X(0.1), X(2.15), 0, 0.28, z1, z2, M.wood); blk(X(0.12), X(2.1), 0.28, 0.5, z1 + 0.04, z2 - 0.04, M.linen);
+    blk(X(0.2), X(0.62), 0.5, 0.62, z1 + 0.14, mid - 0.05, M.linen); blk(X(0.2), X(0.62), 0.5, 0.62, mid + 0.05, z2 - 0.14, M.linen);
+    blk(X(0.6), X(0.72), 0.5, 0.88, z1 + 0.38, mid - 0.06, M.indigo); blk(X(0.6), X(0.72), 0.5, 0.88, mid + 0.06, z2 - 0.38, M.indigo);
+    blk(X(1.35), X(1.85), 0.3, 0.515, z1 + 0.02, z2 - 0.02, M.indigo);
+    blk(X(0.05), X(0.5), 0, 0.42, z1 - 0.55, z1 - 0.12, M.wood); blk(X(0.05), X(0.5), 0, 0.42, z2 + 0.12, z2 + 0.55, M.wood);
+  }
+  function chair(x, z, rot, seatM, backM) {
+    var g = new T.Group(); g.position.set(x, 0, z); g.rotation.y = rot;
+    function p(w, h, d, m, px, py, pz) { var c = new T.Mesh(new T.BoxGeometry(w, h, d), m); c.position.set(px, py, pz); c.castShadow = true; c.receiveShadow = true; g.add(c); }
+    p(0.44, 0.06, 0.44, seatM, 0, 0.45, 0); p(0.44, 0.55, 0.05, backM, 0, 0.78, -0.2);
+    [[-0.19, -0.19], [0.19, -0.19], [-0.19, 0.19], [0.19, 0.19]].forEach(function (l) { p(0.045, 0.45, 0.045, backM === M.cane ? M.dark : backM, l[0], 0.225, l[1]); });
+    house.add(g);
+  }
+  function plant(x, z, s, potM, y) {
+    y = y || 0; s = s || 1;
+    cyl(x, y, y + 0.22 * s, z, 0.1 * s, potM || M.pot, 0.13 * s);
+    var f = new T.Mesh(new T.IcosahedronGeometry(0.22 * s, 0), rnd() > 0.5 ? M.leaf : M.leaf2);
+    f.position.set(x, y + 0.42 * s, z); f.scale.y = 1.35; f.rotation.y = rnd() * 3; f.castShadow = true; house.add(f);
+  }
+  function mirror(x1, x2, y1, y2, z1, z2) { blk(x1, x2, y1, y2, z1, z2, M.gold, { noShadow: true }); var horiz = Math.abs(z2 - z1) < Math.abs(x2 - x1); if (horiz) blk(x1 + 0.04, x2 - 0.04, y1 + 0.04, y2 - 0.04, z1 - 0.004, z2 + 0.004, M.mirror, { noShadow: true }); else blk(x1 - 0.004, x2 + 0.004, y1 + 0.04, y2 - 0.04, z1 + 0.04, z2 - 0.04, M.mirror, { noShadow: true }); }
+  function basin(x, z) { cyl(x, 0.8, 0.93, z, 0.14, M.linen, 0.2); cyl(x + 0.0, 0.93, 1.08, z - 0.0, 0.015, M.steel); }
+
+  /* Bedroom 1 (square; door and glass both on the porch-side wall) */
+  bed(0.08, 3.2, 5.0, 1);
+  blk(2.3, 3.3, 0, 0.02, 3.4, 4.8, M.rug, { noShadow: true });
+  blk(0.12, 1.22, 0, 1.9, 1.78, 2.38, M.white);                                     // wardrobe
+  blk(1.35, 2.45, 0.72, 0.76, 1.78, 2.3, M.white); blk(1.35, 1.39, 0, 0.72, 1.78, 2.3, M.white); blk(2.41, 2.45, 0, 0.72, 1.78, 2.3, M.white);
+  blk(1.35, 2.45, 1.3, 1.33, 1.78, 2.02, M.white); blk(1.45, 2.1, 1.33, 1.52, 1.82, 1.98, M.books);
+  chair(1.9, 2.65, Math.PI, M.cane, M.dark);
+  blk(2.6, 3.5, 0, 0.42, 1.78, 2.18, M.white);                                      // luggage bench
+  blk(3.72, 4.52, 0.5, 0.64, 1.78, 2.1, M.white); mirror(3.82, 4.42, 0.8, 1.55, 1.775, 1.795); blk(3.9, 4.25, 0, 0.4, 2.2, 2.5, M.rug);
+  blk(0.65, 3.3, 0, WH, 6.2, 6.23, M.curtain, { noShadow: true });
+  /* Bathroom 1 */
+  blk(5.1, 6.0, 0.3, 0.8, 1.78, 2.25, M.white); basin(5.55, 2.02); mirror(5.3, 5.8, 1.0, 1.5, 1.775, 1.795);
+  blk(6.2, 6.6, 0.22, 0.42, 1.78, 2.3, M.linen);
+  blk(6.75, 6.78, 0, WH, 1.78, 3.93, M.glass, { noShadow: true }); blk(6.78, 7.33, 0, 0.03, 1.78, 3.93, M.slab, { noShadow: true });
+  cyl(7.05, 1.45, 1.5, 2.9, 0.12, M.steel);
+  /* Entrance porch */
+  blk(0.08, 0.6, 0, 0.86, 6.55, 7.9, M.white); blk(0.06, 0.63, 0.86, 0.9, 6.53, 7.92, M.counter); blk(0.08, 0.42, 1.2, 1.6, 6.55, 7.9, M.white);
+  for (var px = 0.95; px < 2.7; px += 0.42) plant(px, 6.68, 0.8, M.potW);
+  plant(3.0, 6.75, 1.5, M.potW); plant(3.6, 8.25, 0.9, M.potW, -0.05);
+  blk(3.55, 4.25, 0, 0.015, 6.95, 7.65, M.rug, { noShadow: true });                 // doormat just inside the main door
+  /* Living & dining: sofa on the marble end wall, its chaise along the stone wall */
+  blk(4.79, 5.66, 0, 0.26, 4.1, 6.3, M.wood); blk(4.81, 5.64, 0.26, 0.44, 4.12, 6.28, M.red); blk(4.81, 5.06, 0.44, 0.86, 4.12, 6.28, M.red);
+  blk(5.66, 7.0, 0, 0.26, 4.1, 4.95, M.wood); blk(5.64, 6.98, 0.26, 0.44, 4.12, 4.93, M.red);
+  blk(4.79, 5.66, 0, 0.62, 6.28, 6.34, M.wood);                                     // wooden arm at the door end
+  cyl(6.45, 0, 0.4, 5.75, 0.36, M.dark); cyl(6.45, 0.4, 0.43, 5.75, 0.42, M.linen);
+  mirror(5.9, 6.9, 0.7, 1.5, 4.085, 4.105);
+  chair(8.75, 4.42, 0, M.chairG, M.chairG); chair(9.3, 4.42, 0, M.chairG, M.chairG); chair(9.85, 4.42, 0, M.chairG, M.chairG);
+  blk(8.9, 10.3, 0.7, 0.77, 5.9, 6.8, M.marble);
+  [[9.0, 6.0], [10.2, 6.0], [9.0, 6.7], [10.2, 6.7]].forEach(function (l) { cyl(l[0], 0, 0.7, l[1], 0.07, M.dark); });
+  chair(9.25, 5.55, 0, M.cane, M.dark); chair(9.95, 5.55, 0, M.cane, M.dark);
+  chair(9.25, 7.15, Math.PI, M.cane, M.dark); chair(9.95, 7.15, Math.PI, M.cane, M.dark);
+  blk(11.29, 11.33, 0.75, 1.5, 6.0, 7.4, M.black);                                  // TV
+  blk(10.95, 11.33, 0, 0.45, 5.8, 7.6, M.white);                                    // TV unit
+  plant(7.35, 4.4, 1.0, M.gold); plant(7.75, 4.5, 1.3, M.gold); plant(8.1, 4.38, 0.9, M.gold); plant(10.35, 4.4, 1.4, M.gold); plant(10.6, 5.6, 0.9, M.potW);
+  /* Wash basin corner */
+  blk(12.45, 12.9, 0.3, 0.8, 4.15, 5.05, M.white); basin(12.67, 4.6); mirror(12.9, 12.92, 1.0, 1.52, 4.35, 4.85);
+  /* Kitchen */
+  blk(12.38, 12.93, 0, 0.86, -0.13, 3.3, M.cab); blk(12.35, 12.93, 0.86, 0.9, -0.13, 3.33, M.counter);
+  blk(10.67, 12.38, 0, 0.86, -0.13, 0.42, M.cab); blk(10.67, 12.38, 0.86, 0.9, -0.13, 0.45, M.counter);
+  blk(11.3, 11.9, 0.9, 0.905, -0.05, 0.32, M.black, { noShadow: true }); cyl(11.6, 0.9, 1.12, -0.06, 0.015, M.steel);
+  blk(10.67, 12.93, 1.25, 1.6, -0.13, 0.17, M.cab);
+  blk(12.45, 12.85, 0.9, 0.93, 1.3, 2.05, M.black); [1.45, 1.68, 1.91].forEach(function (z) { cyl(12.65, 0.93, 0.96, z, 0.07, M.rail); });
+  blk(12.45, 12.87, 0.9, 1.18, 2.4, 2.95, M.black);
+  blk(10.67, 11.33, 0, 1.75, 1.3, 2.0, M.black); blk(11.33, 11.36, 0.03, 1.72, 1.32, 1.98, M.fridge);
+  blk(12.79, 12.93, 1.0, 1.45, 3.35, 3.65, M.black);                                // water purifier
+  cyl(10.9, 0, 0.3, 3.7, 0.12, M.black);                                            // bin
+  blk(11.55, 12.15, 0, 0.015, 0.7, 3.2, M.black, { noShadow: true });
+  /* Bedroom 2 */
+  bed(15.72, 6.6, 8.4, -1);
+  blk(12.3, 13.4, 0, 0.02, 6.8, 8.2, M.rug, { noShadow: true });
+  blk(14.25, 14.85, 0.7, 0.74, 5.28, 5.7, M.white); blk(14.25, 14.29, 0, 0.7, 5.28, 5.7, M.white); blk(14.81, 14.85, 0, 0.7, 5.28, 5.7, M.white);
+  mirror(14.3, 14.8, 0.85, 1.55, 5.275, 5.295); chair(14.55, 6.0, Math.PI, M.cane, M.dark);
+  blk(14.9, 15.72, 0, 1.9, 5.28, 5.88, M.white);                                    // wardrobe
+  blk(12.05, 15.35, 0, WH, 9.0, 9.05, M.curtain);
+  blk(11.5, 11.75, 0, 0.3, 8.8, 9.05, M.white);                                     // bin
+  /* Bathroom 2 */
+  blk(13.25, 14.15, 0.3, 0.8, 2.88, 3.35, M.white); basin(13.7, 3.12); mirror(13.45, 13.95, 1.0, 1.5, 2.875, 2.895);
+  blk(14.35, 14.75, 0.22, 0.42, 2.88, 3.4, M.linen);
+  blk(15.0, 15.03, 0, WH, 2.88, 5.13, M.glass, { noShadow: true }); blk(15.03, 15.73, 0, 0.03, 2.88, 5.13, M.slab, { noShadow: true });
+  cyl(15.4, 1.45, 1.5, 4.0, 0.12, M.steel);
+  /* Veranda */
+  blk(5.0, 6.4, 0.67, 0.74, 9.0, 9.9, M.marble);
+  [[5.12, 9.12], [6.28, 9.12], [5.12, 9.78], [6.28, 9.78]].forEach(function (l) { cyl(l[0], -0.05, 0.67, l[1], 0.08, M.dark); });
+  chair(5.35, 8.65, 0, M.chairG, M.chairG); chair(6.05, 8.65, 0, M.chairG, M.chairG); chair(4.65, 9.45, Math.PI / 2, M.chairG, M.chairG); chair(6.75, 9.45, -Math.PI / 2, M.chairG, M.chairG);
+  var colX = [-0.2, 3.0, 6.2, 9.4, 12.6, 15.66];
+  colX.forEach(function (x) { blk(x - 0.14, x + 0.14, -0.05, 2.7, 10.3, 10.58, M.white); });
+  blk(-0.4, 15.8, 2.7, 2.84, 10.3, 10.58, M.wood);
+  blk(-0.4, 15.8, 0.93, 0.99, 10.48, 10.54, M.rail); blk(-0.4, 15.8, 0.05, 0.09, 10.49, 10.53, M.rail);
+  (function () {                                   // balusters and pots as instances
+    var n = Math.floor(16.2 / 0.17), bal = new T.InstancedMesh(new T.BoxGeometry(0.025, 0.86, 0.025), M.rail, n), d = new T.Object3D();
+    for (var i = 0; i < n; i++) { d.position.set(-0.4 + i * 0.17 + 0.08, 0.5, 10.51); d.updateMatrix(); bal.setMatrixAt(i, d.matrix); }
+    bal.castShadow = true; house.add(bal);
+    for (var x = 0.5; x < 15.3; x += 0.62) { if (colX.some(function (c) { return Math.abs(c - x) < 0.3; })) continue; plant(x, 10.22, 0.75 + rnd() * 0.35, M.pot, -0.05); }
+  })();
+  plant(-0.05, 9.7, 1.9, M.pot, -0.05);                                             // the big red-leaf pot at the step
+  /* gate + shade net at the far end */
+  blk(15.77, 15.83, 0, 1.5, 9.3, 9.36, M.rail); blk(15.77, 15.83, 0, 1.5, 10.44, 10.5, M.rail); blk(15.78, 15.82, 1.44, 1.5, 9.3, 10.5, M.rail);
+  for (var gz = 9.45; gz < 10.4; gz += 0.16) blk(15.79, 15.81, 0.05, 1.44, gz, gz + 0.02, M.rail);
+  blk(16.0, 17.8, 2.0, 2.03, 9.0, 10.7, mat('#2f9a6a', { transparent: true, opacity: 0.8 })); cyl(17.75, -0.2, 2.0, 9.05, 0.04, M.rail); cyl(17.75, -0.2, 2.0, 10.65, 0.04, M.rail);
+
+  /* --- hillside --- */
+  function hillY(z) { return z > 8 ? -0.7 - 0.55 * (z - 8) : 0.28 * (5.5 - z); }
+  function ground(x, z) {
+    var dx = Math.max(-4.3 - x, 0, x - 16.6), dz = Math.max(-1.6 - z, 0, z - 10.7), d = Math.sqrt(dx * dx + dz * dz);
+    var t = Math.min(1, d / 1.8), s = t * t * (3 - 2 * t);
+    var n = Math.sin(x * 0.31 + 1.3) * Math.cos(z * 0.23) * 0.7;
+    return -0.14 + (Math.max(-46, Math.min(26, hillY(z))) + n + 0.14) * s;
+  }
+  (function () {
+    var g = new T.PlaneGeometry(260, 260, 170, 170); g.rotateX(-Math.PI / 2); g.translate(8, 0, 24);
+    var p = g.attributes.position; for (var i = 0; i < p.count; i++) p.setY(i, ground(p.getX(i), p.getZ(i)));
+    g.computeVertexNormals();
+    var m = new T.Mesh(g, M.ground); m.receiveShadow = true; scene.add(m);
+  })();
+  function tree(x, z, s) {
+    var y = ground(x, z);
+    cyl(x, y - 0.3, y + 2.2 * s, z, 0.16 * s, M.trunk, 0.1 * s);
+    [[0, 3.0, 0, 1.5], [0.7, 2.5, 0.4, 1.0], [-0.6, 2.6, -0.3, 1.1]].forEach(function (c) {
+      var f = new T.Mesh(new T.IcosahedronGeometry(c[3] * s, 0), rnd() > 0.5 ? M.leaf : M.leaf2); f.position.set(x + c[0] * s, y + c[1] * s, z + c[2] * s); f.rotation.set(rnd(), rnd(), rnd()); f.castShadow = true; house.add(f);
+    });
+  }
+  function banana(x, z, s) {
+    var y = ground(x, z); cyl(x, y - 0.2, y + 1.6 * s, z, 0.12 * s, mat('#7d8f4a'));
+    for (var i = 0; i < 6; i++) { var a = i / 6 * 6.28 + rnd(), f = new T.Mesh(new T.SphereGeometry(1, 7, 5), M.leaf2); f.scale.set(0.95 * s, 0.07 * s, 0.3 * s); f.position.set(x + Math.cos(a) * 0.7 * s, y + 1.9 * s, z + Math.sin(a) * 0.7 * s); f.rotation.set(0, -a, 0.55); f.castShadow = true; house.add(f); }
+  }
+  banana(2.6, 14.2, 1.2); banana(5.2, 15.2, 1.4); banana(7.4, 14.0, 1.0); tree(-7.5, 17, 1.1); tree(14.5, 17, 1.3); tree(22, 14.5, 1.2);
+  tree(-9.5, 4, 1.2); tree(-7, -10, 1.4); tree(-15, -14, 1.6); tree(21, -11, 1.3); tree(22, -2, 1.4); tree(-11, -6, 1.5); tree(25, 7, 1.1);
+  /* steps off the yard: down the slope by the railing, and up the slope behind the house */
+  function stepSlab(x1, x2, z) { var sy = ground((x1 + x2) / 2, z); var m = blk(x1, x2, sy - 0.2, sy + 0.08, z - 0.26, z + 0.26, M.slab); m.userData.room = 'yard'; pickables.push(m); }
+  for (var sz = 10.95; sz < 16.5; sz += 0.6) stepSlab(-4.0, -2.9, sz);
+  for (var uz = 4.7; uz > -3.6; uz -= 0.6) stepSlab(-3.9, -2.8, uz);
+  blk(-2.86, -2.8, -0.1, 0.95, 10.6, 10.66, M.rail); blk(-2.86, -2.8, 0.9, 0.95, 10.6, 12.2, M.rail);
+
+  /* far hills on the valley side */
+  [[-70, -34, 120, 60, 26, 40, '#6f97a6'], [20, -38, 150, 90, 30, 40, '#86a9b6'], [110, -36, 125, 70, 28, 44, '#7aa0ad'], [-10, -30, 85, 34, 12, 22, '#5d9659'], [55, -34, 92, 40, 15, 26, '#69a062']].forEach(function (h) {
+    var m = new T.Mesh(new T.SphereGeometry(1, 20, 12), mat(h[6], { flatShading: true })); m.position.set(h[0], h[1], h[2]); m.scale.set(h[3], h[4], h[5]); scene.add(m);
+  });
+
+  /* --- room outline --- */
+  var outlineM = new T.MeshBasicMaterial({ color: 0x2f74e6 });
+  var outline = new T.Group(); scene.add(outline);
+  function setOutline(r) {
+    while (outline.children.length) { var old = outline.children[0]; outline.remove(old); old.geometry.dispose(); }
+    if (!r || r.noOutline) return;
+    var p = r.poly || [[r.rect[0], r.rect[1]], [r.rect[2], r.rect[1]], [r.rect[2], r.rect[3]], [r.rect[0], r.rect[3]]];
+    var y = r.outdoor ? 0.03 : WH + 0.06, w = 0.09;
+    for (var i = 0; i < p.length; i++) {
+      var a = p[i], b = p[(i + 1) % p.length];
+      var m = new T.Mesh(new T.BoxGeometry(Math.abs(b[0] - a[0]) + w, 0.05, Math.abs(b[1] - a[1]) + w), outlineM);
+      m.position.set((a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2); outline.add(m);
+    }
+  }
+  /* --- labels, photo pins, finder ping (HTML over the canvas) --- */
+  var anchors = [];
+  ROOM_LIST.forEach(function (id) {
+    var r = ROOMS[id], b = document.createElement('button');
+    b.type = 'button'; b.className = 'lab' + (r.minor ? ' minor' : ''); b.textContent = r.name; b.setAttribute('aria-label', r.name);
+    b.addEventListener('click', function () { setRoom(id); });
+    labelsEl.appendChild(b);
+    var y = id === 'view' ? ground(r.label[0], r.label[1]) + 2 : (r.outdoor ? 1.2 : WH + 0.5);
+    anchors.push({ el: b, id: id, pos: new T.Vector3(r.label[0], y, r.label[1]), kind: 'lab' });
+  });
+  var pinEls = [], pingEl = document.createElement('div'); pingEl.className = 'ping'; pingEl.hidden = true; pingEl.innerHTML = '<i></i><span></span>'; labelsEl.appendChild(pingEl);
+  var pingPos = null;
+  function setPins(ids) {
+    pinEls.forEach(function (p) { p.el.remove(); }); pinEls = [];
+    ids.forEach(function (id, i) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'pin'; b.setAttribute('aria-label', 'Photo: ' + PHOTOS[id][0]);
+      b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>';
+      b.addEventListener('click', function () { openLightbox(ids, i); });
+      labelsEl.appendChild(b);
+      var at = PHOTOS[id][1], y = at[1] > 10.7 ? ground(at[0], at[1]) + 1 : 1.05;
+      pinEls.push({ el: b, pos: new T.Vector3(at[0], y, at[1]) });
+    });
+  }
+  var v = new T.Vector3(), W = 1, H = 1;
+  function place(el, pos) {
+    v.copy(pos).project(camera);
+    if (v.z > 1 || v.z < -1) { el.style.visibility = 'hidden'; return; }
+    el.style.visibility = 'visible';
+    el.style.transform = 'translate(-50%,-50%) translate(' + ((v.x * 0.5 + 0.5) * W).toFixed(1) + 'px,' + ((-v.y * 0.5 + 0.5) * H).toFixed(1) + 'px)';
+  }
+  function placeAll() {
+    labelsEl.classList.toggle('near', camera.position.distanceTo(controls.target) < 27);
+    anchors.forEach(function (a) { place(a.el, a.pos); });
+    pinEls.forEach(function (p) { place(p.el, p.pos); });
+    if (pingPos) { v.copy(pingPos).project(camera); pingEl.style.transform = 'translate(' + ((v.x * 0.5 + 0.5) * W).toFixed(1) + 'px,' + ((-v.y * 0.5 + 0.5) * H).toFixed(1) + 'px)'; }
+  }
+
+  /* --- camera moves --- */
+  var TAN = Math.tan(35 / 2 * Math.PI / 180), fly = null, dirty = true;
+  function frame(target, half, dir, minDist) {
+    var aspect = W / H, d = Math.max(minDist || 9, half / (TAN * Math.min(aspect, 1.7)) * 1.04);
+    var n = new T.Vector3(dir[0], dir[1], dir[2]).normalize();
+    return { pos: new T.Vector3().copy(target).addScaledVector(n, d), target: target };
+  }
+  function homeView(top) { return frame(new T.Vector3(6.2, 0, 4.9), 11.6, top ? [0, 1, 0.02] : [-0.16, 0.76, 0.63], 20); }
+  function roomView(r) {
+    if (r.cam) return { pos: new T.Vector3().fromArray(r.cam.pos), target: new T.Vector3().fromArray(r.cam.target) };
+    var x1 = r.rect[0], z1 = r.rect[1], x2 = r.rect[2], z2 = r.rect[3];
+    return frame(new T.Vector3((x1 + x2) / 2, 0.3, (z1 + z2) / 2), Math.max(x2 - x1, (z2 - z1) * 1.25) * 0.57 + 2.0, [-0.14, 0.86, 0.5], 11);
+  }
+  function go(view, instant) {
+    if (instant || reducedMotion) { camera.position.copy(view.pos); controls.target.copy(view.target); fly = null; }
+    else fly = { p0: camera.position.clone(), t0: controls.target.clone(), p1: view.pos, t1: view.target, start: performance.now(), ms: 950 };
+    dirty = true;
+  }
+
+  /* --- picking --- */
+  var ray = new T.Raycaster(), down = null;
+  canvas.addEventListener('pointerdown', function (e) { down = { x: e.clientX, y: e.clientY, t: performance.now() }; fly = null; $('#hint').classList.add('gone'); });
+  canvas.addEventListener('pointerup', function (e) {
+    if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6 || performance.now() - down.t > 600) { down = null; return; }
+    down = null;
+    var b = canvas.getBoundingClientRect();
+    ray.setFromCamera({ x: (e.clientX - b.left) / b.width * 2 - 1, y: -(e.clientY - b.top) / b.height * 2 + 1 }, camera);
+    var hit = ray.intersectObjects(pickables, false)[0]; if (!hit) return;
+    setRoom(hit.object.userData.room);
+  });
+  canvas.addEventListener('wheel', function () { $('#hint').classList.add('gone'); }, { passive: true });
+  controls.addEventListener('change', function () { dirty = true; });
+
+  /* --- theme, size, loop --- */
+  function applyTheme() {
+    var cs = getComputedStyle(document.documentElement), dark = cs.getPropertyValue('--scene-dark').trim() === '1';
+    scene.fog.color.set(cs.getPropertyValue('--fog').trim() || '#dde8ea');
+    hemi.intensity = dark ? 0.42 : 0.62; sun.intensity = dark ? 0.45 : 0.62; sun.color.set(dark ? '#c9d6ff' : '#fff0d8');
+    dirty = true;
+  }
+  applyTheme();
+  if (window.matchMedia) { var mq = window.matchMedia('(prefers-color-scheme: dark)'); if (mq.addEventListener) mq.addEventListener('change', applyTheme); }
+  new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  var current = null, firstSize = true;
+  function resize() {
+    var w = mapEl.clientWidth, h = mapEl.clientHeight; if (!w || !h) return;
+    W = w; H = h; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+    if (firstSize) { firstSize = false; go(current ? roomView(ROOMS[current]) : homeView(), true); }
+    dirty = true;
+  }
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(mapEl); else window.addEventListener('resize', resize);
+  resize();
+  renderer.shadowMap.needsUpdate = true;
+
+  function loop(now) {
+    requestAnimationFrame(loop);
+    if (fly) {
+      var k = Math.min(1, (now - fly.start) / fly.ms), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      camera.position.lerpVectors(fly.p0, fly.p1, e); controls.target.lerpVectors(fly.t0, fly.t1, e);
+      if (k >= 1) fly = null; dirty = true;
+    }
+    controls.update();
+    if (!dirty) return;
+    dirty = false;
+    renderer.render(scene, camera); placeAll();
+  }
+  requestAnimationFrame(loop);
+
+  $('#btn-home').addEventListener('click', function () { go(homeView(false)); });
+  $('#btn-top').addEventListener('click', function () { go(current && !ROOMS[current].cam ? frame(roomView(ROOMS[current]).target, 6, [0, 1, 0.02], 14) : homeView(true)); });
+
+  return {
+    show: function (o) {
+      var changed = o.room !== current; current = o.room;
+      anchors.forEach(function (a) { a.el.classList.toggle('on', a.id === o.room); });
+      setOutline(o.room ? ROOMS[o.room] : null); setPins(o.pins || []);
+      if (o.ping) { pingPos = new T.Vector3().fromArray(o.ping[2]); pingEl.querySelector('span').textContent = o.ping[0]; pingEl.hidden = false; } else { pingPos = null; pingEl.hidden = true; }
+      if (changed && !firstSize) go(o.room ? roomView(ROOMS[o.room]) : homeView());
+      dirty = true;
+    }
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* start                                                               */
+/* ------------------------------------------------------------------ */
+try { world = build3D(); } catch (err) { world = null; if (window.console) console.error(err); }
+if (!world) { $('#nogl').hidden = false; $('#scene').hidden = true; $('.map-tools').hidden = true; $('#hint').hidden = true; }
+render();
+})();
+</script>
+</body>
+</html>
